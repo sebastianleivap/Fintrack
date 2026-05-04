@@ -1,0 +1,162 @@
+import { useState, useRef } from 'react'
+import * as XLSX from 'xlsx'
+import BottomSheet from './BottomSheet'
+import { CATS, BANCOS, CAT_COLORS, fmt, today, parseExcelDate, parseMonto, detectCol, normalize, FIELD_ALIASES } from '../lib/helpers'
+
+export default function ImportSheet({ open, onClose, onImport }) {
+  const [step, setStep]           = useState('upload') // upload | map | confirm
+  const [rows, setRows]           = useState([])
+  const [headers, setHeaders]     = useState([])
+  const [colMap, setColMap]       = useState({})
+  const [defBanco, setDefBanco]   = useState('Banco Chile')
+  const [defCat, setDefCat]       = useState('Otros')
+  const [drag, setDrag]           = useState(false)
+  const fileRef                   = useRef()
+
+  const reset = () => { setStep('upload'); setRows([]); setHeaders([]); setColMap({}); if(fileRef.current) fileRef.current.value='' }
+  const handleClose = () => { reset(); onClose() }
+
+  function loadFile(file) {
+    const reader = new FileReader()
+    reader.onload = e => {
+      try {
+        const wb    = XLSX.read(e.target.result, { type:'array', raw:true })
+        const ws    = wb.Sheets[wb.SheetNames[0]]
+        const raw2d = XLSX.utils.sheet_to_json(ws, { header:1, defval:'' })
+        // Find header row: first row with ≥2 text cells
+        let hdrIdx = 0
+        for (let i = 0; i < Math.min(15, raw2d.length); i++) {
+          if (raw2d[i].filter(c => c && isNaN(c) && String(c).trim().length > 1).length >= 2) { hdrIdx = i; break }
+        }
+        const hdrs = raw2d[hdrIdx].map(c => String(c).trim())
+        const parsed = raw2d.slice(hdrIdx + 1)
+          .map(r => { const o = {}; hdrs.forEach((h,i) => { o[h] = r[i] ?? '' }); return o })
+          .filter(r => Object.values(r).some(v => v !== '' && v !== null))
+        if (!parsed.length) { alert('No se encontraron filas de datos.'); return }
+        setRows(parsed)
+        setHeaders(hdrs)
+        const auto = {}
+        for (const f of ['fecha','desc','monto','banco','tarjeta','cat']) auto[f] = detectCol(hdrs, f)
+        setColMap(auto)
+        setStep('map')
+      } catch(err) { alert('Error leyendo archivo:\n' + err.message) }
+    }
+    reader.readAsArrayBuffer(file)
+  }
+
+  function rowToGasto(r) {
+    const get = f => colMap[f] ? (r[colMap[f]] ?? '') : ''
+    return {
+      fecha:   parseExcelDate(get('fecha')),
+      desc:    String(get('desc')).trim() || 'Sin descripción',
+      monto:   parseMonto(get('monto')),
+      banco:   String(get('banco')).trim() || defBanco,
+      tarjeta: String(get('tarjeta')).trim(),
+      cat:     CATS.includes(String(get('cat')).trim()) ? String(get('cat')).trim() : defCat,
+    }
+  }
+
+  const preview = rows.slice(0, 5).map(rowToGasto)
+
+  function confirm() {
+    const mapped = rows.map(rowToGasto).filter(g => g.monto > 0)
+    const skipped = rows.length - mapped.length
+    onImport(mapped)
+    handleClose()
+    alert(`✅ ${mapped.length} transacciones importadas${skipped ? `\n⚠ ${skipped} filas omitidas (monto $0)` : ''}`)
+  }
+
+  return (
+    <BottomSheet open={open} onClose={handleClose} title="Importar Excel / CSV">
+      {step === 'upload' && (
+        <>
+          <div
+            className={`upload-zone${drag ? ' drag' : ''}`}
+            onClick={e => { e.stopPropagation(); fileRef.current?.click() }}
+            onDragOver={e => { e.preventDefault(); e.stopPropagation(); setDrag(true) }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={e => { e.preventDefault(); e.stopPropagation(); setDrag(false); if(e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]) }}
+          >
+            <div style={{ fontSize:'2rem', marginBottom:8 }}>📊</div>
+            <div style={{ fontWeight:600, marginBottom:4 }}>Arrastra tu archivo aquí</div>
+            <div style={{ fontSize:'0.78rem' }}>.xlsx · .xls · .csv</div>
+            <input
+              ref={fileRef} type="file" accept=".xlsx,.xls,.csv"
+              style={{ display:'none' }}
+              onClick={e => e.stopPropagation()}
+              onChange={e => { e.stopPropagation(); if(e.target.files[0]) loadFile(e.target.files[0]) }}
+            />
+          </div>
+          <div className="tip">💡 Detecta automáticamente las columnas de cualquier banco chileno — Falabella, BCI, Santander, MACH y más.</div>
+        </>
+      )}
+
+      {step === 'map' && (
+        <>
+          <p style={{ fontSize:'0.83rem', color:'var(--muted)' }}>
+            <strong style={{ color:'var(--text)' }}>{rows.length} filas detectadas.</strong> Confirma el mapeo de columnas:
+          </p>
+
+          {/* Column mapping */}
+          {[
+            { f:'fecha', label:'Fecha', req:true },
+            { f:'desc',  label:'Descripción', req:true },
+            { f:'monto', label:'Monto', req:true },
+            { f:'banco', label:'Banco' },
+            { f:'tarjeta', label:'Tarjeta/Cuenta' },
+            { f:'cat',   label:'Categoría' },
+          ].map(({ f, label, req }) => (
+            <div className="fg" key={f}>
+              <label className="label">{label}{req && <span style={{ color:'var(--red)' }}> *</span>}</label>
+              <select className="sel" value={colMap[f] || ''} onChange={e => setColMap(p => ({ ...p, [f]: e.target.value }))}>
+                <option value="">— no usar —</option>
+                {headers.map(h => <option key={h} value={h}>{h}</option>)}
+              </select>
+            </div>
+          ))}
+
+          <div className="form-grid">
+            <div className="fg">
+              <label className="label">Banco por defecto</label>
+              <select className="sel" value={defBanco} onChange={e => setDefBanco(e.target.value)}>
+                {BANCOS.map(b => <option key={b}>{b}</option>)}
+              </select>
+            </div>
+            <div className="fg">
+              <label className="label">Categoría por defecto</label>
+              <select className="sel" value={defCat} onChange={e => setDefCat(e.target.value)}>
+                {CATS.map(c => <option key={c}>{c}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {/* Preview */}
+          <div>
+            <div style={{ fontSize:'0.72rem', fontWeight:700, color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.8px', marginBottom:8 }}>
+              PREVISUALIZACIÓN
+            </div>
+            {preview.map((g, i) => (
+              <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', padding:'9px 0', borderBottom:'1px solid var(--border)', fontSize:'0.82rem' }}>
+                <div style={{ minWidth:0, flex:1 }}>
+                  <div style={{ fontWeight:500, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{g.desc}</div>
+                  <div style={{ fontSize:'0.72rem', color:'var(--muted)', marginTop:1 }}>{g.fecha} · {g.banco}</div>
+                </div>
+                <div style={{ marginLeft:10, textAlign:'right', flexShrink:0 }}>
+                  <div style={{ color: g.monto > 0 ? 'var(--red)' : 'var(--muted)', fontWeight:600 }}>
+                    {g.monto > 0 ? fmt(g.monto) : '⚠ sin monto'}
+                  </div>
+                  <div style={{ fontSize:'0.7rem', color: CAT_COLORS[g.cat] || 'var(--muted)' }}>{g.cat}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display:'flex', gap:10 }}>
+            <button className="btn btn-secondary btn-full" onClick={() => setStep('upload')}>← Volver</button>
+            <button className="btn btn-primary btn-full" onClick={confirm}>Importar {rows.length} filas</button>
+          </div>
+        </>
+      )}
+    </BottomSheet>
+  )
+}

@@ -1,0 +1,183 @@
+import { useState, useMemo } from 'react'
+import BottomSheet from '../components/BottomSheet'
+import ImportSheet from '../components/ImportSheet'
+import { CATS, BANCOS, CAT_COLORS, CAT_ICONS, fmt, fmtK, today } from '../lib/helpers'
+
+export default function Movimientos({ gastos, ingresos, addGasto, addGastosBulk, deleteGasto, addIngreso, deleteIngreso }) {
+  const [tab,        setTab]        = useState('gastos')
+  const [fBanco,     setFBanco]     = useState('Todos')
+  const [fCat,       setFCat]       = useState('Todas')
+  const [showAdd,    setShowAdd]    = useState(false)
+  const [showImport, setShowImport] = useState(false)
+  const [form, setForm] = useState({ fecha:today(), desc:'', monto:'', banco:'Banco Chile', tarjeta:'', cat:'Alimentación' })
+  const [formI, setFormI] = useState({ fecha:today(), desc:'', monto:'' })
+
+  const bancos    = useMemo(() => ['Todos', ...new Set(gastos.map(g => g.banco))], [gastos])
+  const filtrados = useMemo(() =>
+    gastos.filter(g => (fBanco==='Todos'||g.banco===fBanco) && (fCat==='Todas'||g.cat===fCat)),
+  [gastos, fBanco, fCat])
+  const totalF = useMemo(() => filtrados.reduce((s,g) => s+g.monto, 0), [filtrados])
+  const totalI = useMemo(() => ingresos.reduce((s,i) => s+i.monto, 0), [ingresos])
+
+  function handleAddGasto() {
+    if (!form.desc || !form.monto) return
+    addGasto({ ...form, monto: parseInt(form.monto) })
+    setShowAdd(false)
+    setForm({ fecha:today(), desc:'', monto:'', banco:'Banco Chile', tarjeta:'', cat:'Alimentación' })
+  }
+  function handleAddIngreso() {
+    if (!formI.desc || !formI.monto) return
+    addIngreso({ ...formI, monto: parseInt(formI.monto) })
+    setFormI({ fecha:today(), desc:'', monto:'' })
+  }
+
+  return (
+    <>
+      <div className="top-bar">
+        <div className="top-bar-title">Movimientos</div>
+        <div style={{ display:'flex', gap:8 }}>
+          <button className="btn btn-secondary btn-sm" onClick={() => setShowImport(true)}>⬆ xlsx</button>
+          <button className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>+ Agregar</button>
+        </div>
+      </div>
+
+      <div className="page-body">
+        {/* Tabs */}
+        <div className="htabs">
+          <div className={`htab${tab==='gastos'?' active':''}`} onClick={() => setTab('gastos')}>💳 Gastos</div>
+          <div className={`htab${tab==='ingresos'?' active':''}`} onClick={() => setTab('ingresos')}>💰 Ingresos</div>
+        </div>
+
+        {tab === 'gastos' && <>
+          {/* Filtro banco */}
+          <div className="chips" style={{ marginBottom:8 }}>
+            {bancos.map(b => (
+              <div key={b} className={`chip${fBanco===b?' active':''}`} onClick={() => setFBanco(b)}>{b}</div>
+            ))}
+          </div>
+          {/* Filtro cat */}
+          <div className="chips" style={{ marginBottom:12 }}>
+            {['Todas',...CATS].map(c => (
+              <div key={c} className={`chip${fCat===c?' active':''}`} onClick={() => setFCat(c)}>{c}</div>
+            ))}
+          </div>
+
+          {/* Summary */}
+          <div style={{ display:'flex', justifyContent:'space-between', fontSize:'0.8rem', color:'var(--muted)', marginBottom:10 }}>
+            <span>{filtrados.length} registros</span>
+            <span>Total: <strong style={{ color:'var(--red)' }}>{fmt(totalF)}</strong></span>
+          </div>
+
+          {/* Lista */}
+          <div className="card">
+            {filtrados.length === 0
+              ? <div className="empty"><div className="empty-icon">💳</div>Sin movimientos</div>
+              : filtrados.map(g => (
+                <div key={g.id} className="tx-row">
+                  <div className="tx-icon" style={{ background:(CAT_COLORS[g.cat]||'#94a3b8')+'22' }}>
+                    {CAT_ICONS[g.cat]||'📦'}
+                  </div>
+                  <div className="tx-body">
+                    <div className="tx-desc">{g.desc}</div>
+                    <div className="tx-meta">{g.fecha} · <span className="badge b-gray">{g.banco}</span></div>
+                  </div>
+                  <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:4, flexShrink:0 }}>
+                    <div className="tx-amount negative">{fmt(g.monto)}</div>
+                    <button className="btn btn-danger btn-sm" style={{ padding:'3px 8px', fontSize:'0.7rem' }} onClick={() => deleteGasto(g.id)}>✕</button>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </>}
+
+        {tab === 'ingresos' && <>
+          {/* Quick add ingreso */}
+          <div className="card" style={{ marginBottom:12 }}>
+            <div className="sec-title" style={{ marginBottom:12 }}>Agregar ingreso</div>
+            <div className="fg" style={{ marginBottom:10 }}>
+              <label className="label">Descripción</label>
+              <input className="input" placeholder="Ej: Sueldo Molycop" value={formI.desc} onChange={e => setFormI(p=>({...p,desc:e.target.value}))}/>
+            </div>
+            <div className="form-grid" style={{ marginBottom:10 }}>
+              <div className="fg">
+                <label className="label">Fecha</label>
+                <input className="input" type="date" value={formI.fecha} onChange={e => setFormI(p=>({...p,fecha:e.target.value}))}/>
+              </div>
+              <div className="fg">
+                <label className="label">Monto ($)</label>
+                <input className="input" type="number" placeholder="0" value={formI.monto} onChange={e => setFormI(p=>({...p,monto:e.target.value}))}/>
+              </div>
+            </div>
+            <button className="btn btn-primary btn-full" onClick={handleAddIngreso}>Agregar ingreso</button>
+          </div>
+
+          <div style={{ display:'flex', justifyContent:'space-between', fontSize:'0.8rem', color:'var(--muted)', marginBottom:10 }}>
+            <span>{ingresos.length} registros</span>
+            <span>Total: <strong style={{ color:'var(--green)' }}>{fmt(totalI)}</strong></span>
+          </div>
+
+          <div className="card">
+            {ingresos.length === 0
+              ? <div className="empty"><div className="empty-icon">💰</div>Sin ingresos</div>
+              : ingresos.map(i => (
+                <div key={i.id} className="tx-row">
+                  <div className="tx-icon" style={{ background:'rgba(91,228,160,0.15)', fontSize:'1.1rem' }}>💰</div>
+                  <div className="tx-body">
+                    <div className="tx-desc">{i.desc}</div>
+                    <div className="tx-meta">{i.fecha}</div>
+                  </div>
+                  <div style={{ display:'flex', flexDirection:'column', alignItems:'flex-end', gap:4, flexShrink:0 }}>
+                    <div className="tx-amount positive">{fmt(i.monto)}</div>
+                    <button className="btn btn-danger btn-sm" style={{ padding:'3px 8px', fontSize:'0.7rem' }} onClick={() => deleteIngreso(i.id)}>✕</button>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+        </>}
+      </div>
+
+      {/* Add Gasto Sheet */}
+      <BottomSheet open={showAdd} onClose={() => setShowAdd(false)} title="Registrar Gasto"
+        footer={<>
+          <button className="btn btn-secondary btn-full" onClick={() => setShowAdd(false)}>Cancelar</button>
+          <button className="btn btn-primary btn-full" onClick={handleAddGasto}>Guardar</button>
+        </>}>
+        <div className="form-grid">
+          <div className="fg">
+            <label className="label">Fecha</label>
+            <input className="input" type="date" value={form.fecha} onChange={e => setForm(p=>({...p,fecha:e.target.value}))}/>
+          </div>
+          <div className="fg">
+            <label className="label">Monto ($)</label>
+            <input className="input" type="number" placeholder="0" inputMode="numeric" value={form.monto} onChange={e => setForm(p=>({...p,monto:e.target.value}))}/>
+          </div>
+        </div>
+        <div className="fg">
+          <label className="label">Descripción</label>
+          <input className="input" placeholder="Ej: Supermercado Líder" value={form.desc} onChange={e => setForm(p=>({...p,desc:e.target.value}))}/>
+        </div>
+        <div className="fg">
+          <label className="label">Banco</label>
+          <select className="sel" value={form.banco} onChange={e => setForm(p=>({...p,banco:e.target.value}))}>
+            {BANCOS.map(b => <option key={b}>{b}</option>)}
+          </select>
+        </div>
+        <div className="fg">
+          <label className="label">Tarjeta / Cuenta</label>
+          <input className="input" placeholder="Ej: CMR, Visa Débito" value={form.tarjeta} onChange={e => setForm(p=>({...p,tarjeta:e.target.value}))}/>
+        </div>
+        <div className="fg">
+          <label className="label">Categoría</label>
+          <select className="sel" value={form.cat} onChange={e => setForm(p=>({...p,cat:e.target.value}))}>
+            {CATS.map(c => <option key={c}>{c}</option>)}
+          </select>
+        </div>
+      </BottomSheet>
+
+      {/* Import Sheet */}
+      <ImportSheet open={showImport} onClose={() => setShowImport(false)} onImport={addGastosBulk} />
+    </>
+  )
+}

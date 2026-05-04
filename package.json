@@ -1,0 +1,140 @@
+import { useState, useMemo } from 'react'
+import BottomSheet from '../components/BottomSheet'
+import { TIPOS_INV, fmt, fmtK, today, rentCLP } from '../lib/helpers'
+
+export default function Inversiones({ inversiones, addInversion, deleteInversion }) {
+  const [showAdd, setShowAdd] = useState(false)
+  const [form, setForm] = useState({ nombre:'', tipo:'Fondo Mutuo', monto:'', inicio:today(), tasa:'' })
+
+  const total     = useMemo(() => inversiones.reduce((s,i) => s+i.monto, 0), [inversiones])
+  const totalRent = useMemo(() => inversiones.reduce((s,i) => s+rentCLP(i), 0), [inversiones])
+  const rentPct   = total > 0 ? ((totalRent/total)*100).toFixed(1) : 0
+
+  function handleAdd() {
+    if (!form.nombre || !form.monto) return
+    addInversion({ ...form, monto: parseInt(form.monto), tasa: parseFloat(form.tasa)||0 })
+    setShowAdd(false)
+    setForm({ nombre:'', tipo:'Fondo Mutuo', monto:'', inicio:today(), tasa:'' })
+  }
+
+  const TIPO_COLORS = { 'Fondo Mutuo':'var(--blue)', 'APV':'var(--green)', 'Depósito a Plazo':'var(--accent)', 'Ahorro':'var(--muted)' }
+  const TIPO_ICONS  = { 'Fondo Mutuo':'📊', 'APV':'🏦', 'Depósito a Plazo':'🔒', 'Ahorro':'💵' }
+
+  return (
+    <>
+      <div className="top-bar">
+        <div className="top-bar-title">Inversiones</div>
+        <button className="btn btn-primary btn-sm" onClick={() => setShowAdd(true)}>+ Agregar</button>
+      </div>
+
+      <div className="page-body">
+        {/* KPIs */}
+        <div className="card" style={{ borderTop:'3px solid var(--blue)', marginBottom:12 }}>
+          <div className="card-label">Patrimonio Total</div>
+          <div className="card-value" style={{ color:'var(--blue)' }}>{fmtK(total + totalRent)}</div>
+          <div className="card-sub">Capital: {fmtK(total)} · Ganancia: <span className="positive">+{fmtK(totalRent)} ({rentPct}%)</span></div>
+        </div>
+
+        {/* Instrumentos */}
+        {inversiones.length === 0
+          ? <div className="card"><div className="empty"><div className="empty-icon">📈</div>Sin instrumentos registrados</div></div>
+          : inversiones.map(inv => {
+            const rent = rentCLP(inv)
+            const rp   = ((rent/inv.monto)*100).toFixed(1)
+            const dias = Math.floor((Date.now()-new Date(inv.inicio))/86400000)
+            return (
+              <div key={inv.id} className="card">
+                <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:10 }}>
+                  <div style={{ flex:1, minWidth:0 }}>
+                    <div style={{ fontWeight:600, fontSize:'0.9rem', marginBottom:3 }}>{inv.nombre}</div>
+                    <span className="badge" style={{ background:(TIPO_COLORS[inv.tipo]||'var(--muted)')+'22', color:TIPO_COLORS[inv.tipo]||'var(--muted)' }}>
+                      {TIPO_ICONS[inv.tipo]} {inv.tipo}
+                    </span>
+                  </div>
+                  <button className="btn btn-danger btn-sm" style={{ padding:'4px 8px', marginLeft:8 }} onClick={() => deleteInversion(inv.id)}>✕</button>
+                </div>
+
+                <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:10 }}>
+                  <div>
+                    <div style={{ fontSize:'0.67rem', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:2 }}>Capital</div>
+                    <div style={{ fontWeight:700, fontSize:'0.95rem' }}>{fmt(inv.monto)}</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize:'0.67rem', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:2 }}>Tasa Anual</div>
+                    <div style={{ fontWeight:700, fontSize:'0.95rem', color:'var(--accent)' }}>{inv.tasa}%</div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize:'0.67rem', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:2 }}>Rentabilidad</div>
+                    <div style={{ fontWeight:700, fontSize:'0.95rem', color:'var(--green)' }}>+{fmt(rent)} <span style={{ fontSize:'0.75rem' }}>({rp}%)</span></div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize:'0.67rem', color:'var(--muted)', textTransform:'uppercase', letterSpacing:'0.5px', marginBottom:2 }}>Valor Actual</div>
+                    <div style={{ fontWeight:700, fontSize:'0.95rem', color:'var(--blue)' }}>{fmt(inv.monto+rent)}</div>
+                  </div>
+                </div>
+
+                <div style={{ marginTop:10 }}>
+                  <div style={{ display:'flex', justifyContent:'space-between', fontSize:'0.72rem', color:'var(--muted)', marginBottom:4 }}>
+                    <span>Desde {inv.inicio}</span><span>{dias} días</span>
+                  </div>
+                  <div className="pb">
+                    <div className="pf" style={{ width:`${Math.min((rent/inv.monto)*100*5,100)}%`, background:TIPO_COLORS[inv.tipo]||'var(--blue)' }}/>
+                  </div>
+                </div>
+              </div>
+            )
+          })
+        }
+
+        {/* Distribución */}
+        {inversiones.length > 1 && (
+          <div className="card">
+            <div className="sec-title" style={{ marginBottom:12 }}>Distribución</div>
+            {inversiones.map(inv => (
+              <div key={inv.id} style={{ marginBottom:10 }}>
+                <div style={{ display:'flex', justifyContent:'space-between', fontSize:'0.82rem', marginBottom:3 }}>
+                  <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', flex:1 }}>{inv.nombre}</span>
+                  <span style={{ color:'var(--muted)', marginLeft:8, flexShrink:0 }}>{total>0?((inv.monto/total)*100).toFixed(1):0}%</span>
+                </div>
+                <div className="pb">
+                  <div className="pf" style={{ width:`${total>0?(inv.monto/total)*100:0}%`, background:TIPO_COLORS[inv.tipo]||'var(--blue)' }}/>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <BottomSheet open={showAdd} onClose={() => setShowAdd(false)} title="Agregar Instrumento"
+        footer={<>
+          <button className="btn btn-secondary btn-full" onClick={() => setShowAdd(false)}>Cancelar</button>
+          <button className="btn btn-primary btn-full" onClick={handleAdd}>Guardar</button>
+        </>}>
+        <div className="fg">
+          <label className="label">Nombre</label>
+          <input className="input" placeholder="Ej: BTG Deuda Corporativa" value={form.nombre} onChange={e => setForm(p=>({...p,nombre:e.target.value}))}/>
+        </div>
+        <div className="fg">
+          <label className="label">Tipo</label>
+          <select className="sel" value={form.tipo} onChange={e => setForm(p=>({...p,tipo:e.target.value}))}>
+            {TIPOS_INV.map(t => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div className="form-grid">
+          <div className="fg">
+            <label className="label">Capital ($)</label>
+            <input className="input" type="number" inputMode="numeric" placeholder="0" value={form.monto} onChange={e => setForm(p=>({...p,monto:e.target.value}))}/>
+          </div>
+          <div className="fg">
+            <label className="label">Tasa Anual (%)</label>
+            <input className="input" type="number" inputMode="decimal" step="0.1" placeholder="5.5" value={form.tasa} onChange={e => setForm(p=>({...p,tasa:e.target.value}))}/>
+          </div>
+        </div>
+        <div className="fg">
+          <label className="label">Fecha Inicio</label>
+          <input className="input" type="date" value={form.inicio} onChange={e => setForm(p=>({...p,inicio:e.target.value}))}/>
+        </div>
+      </BottomSheet>
+    </>
+  )
+}
